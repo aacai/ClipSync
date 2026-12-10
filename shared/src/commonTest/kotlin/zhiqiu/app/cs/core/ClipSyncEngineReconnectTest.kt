@@ -155,6 +155,37 @@ class ClipSyncEngineReconnectTest {
     }
 
     @Test
+    fun `lan only does not fall back to MQTT without a peer`() = runTest {
+        val links = FakeLinks(clock = { currentTime })
+        val engine = ClipSyncEngine(this, links)
+        engine.updateLanConfig(enabled = false, roots = emptyList(), only = true)
+        engine.start(config())
+
+        assertIs<IllegalStateException>(runCatching { engine.publishText("local") }.exceptionOrNull())
+        assertEquals(0, links.created.single().published.count { it.first == ClipProtocol.clipTopic(hash()) })
+        engine.stop()
+    }
+
+    @Test
+    fun `replayed clip only reaches the clipboard once`() = runTest {
+        val links = FakeLinks(clock = { currentTime })
+        val engine = ClipSyncEngine(this, links)
+        engine.start(config())
+        val received = mutableListOf<String>()
+        backgroundScope.launch { engine.clips.collect { received += it.text } }
+        runCurrent()
+
+        val message = clipMessage("both routes")
+        links.created.single().deliver(message)
+        runCurrent()
+        links.created.single().deliver(message)
+        runCurrent()
+
+        assertEquals(listOf("both routes"), received)
+        engine.stop()
+    }
+
+    @Test
     fun `leaving the room stops the retries`() = runTest {
         val links = FakeLinks({ currentTime }, failBefore = Long.MAX_VALUE)
         val engine = ClipSyncEngine(this, links)

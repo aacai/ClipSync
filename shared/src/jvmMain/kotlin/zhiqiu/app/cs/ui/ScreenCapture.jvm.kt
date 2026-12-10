@@ -27,6 +27,7 @@ internal object RobotScreenCapture : PlatformScreenCapture {
             if (Mac.isMacOs && !Mac.requestScreenCapture()) {
                 throw ScreenCapturePermissionMissing()
             }
+            ScreenRecord.captureMainDisplay()?.let { return@withContext it }
             val bounds = Rectangle(Toolkit.getDefaultToolkit().screenSize)
             val image = Robot().createScreenCapture(bounds)
             val out = ByteArrayOutputStream()

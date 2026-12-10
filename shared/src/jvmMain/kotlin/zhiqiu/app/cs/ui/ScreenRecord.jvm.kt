@@ -2,6 +2,9 @@ package zhiqiu.app.cs.ui
 
 import com.sun.jna.Library
 import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.ptr.LongByReference
+import com.sun.jna.ptr.PointerByReference
 import java.awt.GraphicsEnvironment
 import java.io.File
 import kotlinx.serialization.json.Json
@@ -17,6 +20,28 @@ internal object ScreenRecord {
             if (Mac.isMacOs) native != null else !GraphicsEnvironment.isHeadless()
 
     private val native: RecordNative? by lazy { load() }
+
+    fun screenCaptureAvailable(): Boolean =
+            runCatching { native?.cs_screen_capture_available() == 1 }.getOrDefault(false)
+
+    fun captureMainDisplay(): ByteArray? {
+        if (!Mac.isMacOs) return null
+        val lib = native ?: return null
+        val output = PointerByReference()
+        val length = LongByReference()
+        return when (lib.cs_capture_main_display(output, length)) {
+            0 -> {
+                val bytes = output.value
+                try {
+                    bytes.getByteArray(0, Math.toIntExact(length.value))
+                } finally {
+                    lib.cs_capture_free(bytes)
+                }
+            }
+            1 -> null
+            else -> error("ScreenCaptureKit 未能获取主显示器画面")
+        }
+    }
 
     fun active(): Boolean =
             if (Mac.isMacOs) native?.cs_record_active() == 1 else RobotScreenRecord.active()
@@ -48,6 +73,7 @@ internal object ScreenRecord {
                         device,
                         path,
                 )
+        if (code == -2) Mac.openScreenRecordingSettings()
         return if (code == 0) null else lib.cs_record_last_error().ifBlank { "录屏失败" }
     }
 
@@ -108,6 +134,12 @@ internal object ScreenRecord {
 }
 
 private interface RecordNative : Library {
+    fun cs_screen_capture_available(): Int
+
+    fun cs_capture_main_display(output: PointerByReference, length: LongByReference): Int
+
+    fun cs_capture_free(bytes: Pointer)
+
     fun cs_record_start(
             x: Double,
             y: Double,

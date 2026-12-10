@@ -1,7 +1,11 @@
 package zhiqiu.app.cs.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import io.ktor.client.HttpClient
 import zhiqiu.app.cs.files.createSharedHttpClient
@@ -140,6 +146,8 @@ internal class ClipSyncEngine(
 
     /** 用户想待在的房间：连接断了不改它，重连成功后照原样续上，退出房间才清空。 */
     private var desired: Config? = null
+    private val recentClipsLock = Mutex()
+    private val recentClips = LinkedHashSet<Triple<String, String, String>>()
     private var roomHash: String = ""
     private var safety: String = ""
     private var heartbeatJob: Job? = null
@@ -199,7 +207,7 @@ internal class ClipSyncEngine(
     ) {
         val nextToken = token.ifBlank { lanTokenValue }
         val changed =
-                enabled != lanShareEnabled || roots != lanRoots || only != lanOnlyEnabled ||
+                enabled != lanShareEnabled || roots != lanRoots ||
                         nextToken != lanTokenValue || port != lanPortValue
         lanShareEnabled = enabled
         lanRoots = roots
@@ -246,16 +254,16 @@ internal class ClipSyncEngine(
         link = mqtt
         mqtt.connect()
 
-        collectorJob = scope.launch {
+        collectorJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             mqtt.messages.collect { message -> onMessage(message.topic, message.payload) }
         }
-        watchConnection(mqtt)
         mqtt.subscribe(ClipProtocol.roomFilter(roomHash))
         publishPresence(online = true)
         rollCall()
 
         _status.value = Status.Online(safety)
         backoffMs = RECOVERY_BASE_MS
+        watchConnection(mqtt)
         startHeartbeat()
     }
 
@@ -293,14 +301,23 @@ internal class ClipSyncEngine(
         return item
     }
 
-    private suspend fun deliver(topic: String, wire: String) {
-        var lanSent = false
-        if (pairedLan.isNotEmpty() && lanSender != null) {
-            lanSender!!.publish(pairedLan.values, wire)
-            lanSent = true
+    private suspend fun deliver(topic: String, wire: String, lanOnly: Boolean = lanOnlyEnabled) {
+        val peers = lanPeers.value
+        val sender = lanSender
+        val mqtt = link
+        coroutineScope {
+            val lan = async { sender?.publish(peers, wire) ?: 0 }
+            val mqttFailure = if (lanOnly) null else try {
+                checkNotNull(mqtt) { "MQTT is disconnected" }.publish(topic = topic, payload = wire)
+                null
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                error
+            }
+            val delivered = lan.await()
+            if (lanOnly) check(delivered > 0) { "No reachable LAN peer" }
+            if (mqttFailure != null) throw mqttFailure
         }
-        if (lanOnlyEnabled && lanSent) return
-        link?.publish(topic = topic, payload = wire)
     }
 
     /**
@@ -376,7 +393,7 @@ internal class ClipSyncEngine(
             return null
         }
         val key = liveKey(safeName, mime, size, sha)
-        reusable(key)?.let { return it }
+        reusable(key)?.takeIf { isLanBlobLink(it.link) == lanOnlyEnabled }?.let { return it }
 
         val encrypted = runCatching {
             crypto.encrypt(safeName, mime, bytes, sha)
@@ -426,7 +443,7 @@ internal class ClipSyncEngine(
                         _fileIssues.emit(
                             FileIssue.UploadFailed(
                                 safeName,
-                                "公网失败，已通过局域网发送：${e.message.orEmpty()}",
+                                "公网上传失败，将通过局域网发送：${e.message.orEmpty()}",
                             ),
                         )
                         Uploaded(safeName, mime, sha, lanLink, now() + LAN_LINK_TTL_MS)
@@ -437,9 +454,11 @@ internal class ClipSyncEngine(
                 },
             )
         }
-        liveUploads.remove(key)
-        liveUploads[key] = record
-        while (liveUploads.size > MAX_LIVE_UPLOADS) liveUploads.remove(liveUploads.keys.first())
+        if (isLanBlobLink(record.link) == lanOnlyEnabled) {
+            liveUploads.remove(key)
+            liveUploads[key] = record
+            while (liveUploads.size > MAX_LIVE_UPLOADS) liveUploads.remove(liveUploads.keys.first())
+        }
         return record
     }
 
@@ -535,7 +554,11 @@ internal class ClipSyncEngine(
             kind = ClipRepository.KIND_FILE,
             ct = FileCrypto.encodeCipher(wire),
         )
-        deliver(ClipProtocol.clipTopic(roomHash), ClipProtocol.encode(envelope))
+        deliver(
+            ClipProtocol.clipTopic(roomHash),
+            ClipProtocol.encode(envelope),
+            lanOnlyEnabled || isLanBlobLink(file.link),
+        )
     }
 
     private suspend fun addToHistory(item: ClipItem) {
@@ -555,6 +578,7 @@ internal class ClipSyncEngine(
         closeLan()
         crypto?.wipe()
         crypto = null
+        recentClipsLock.withLock { recentClips.clear() }
         safety = ""
         _status.value = Status.Idle
     }
@@ -608,7 +632,9 @@ internal class ClipSyncEngine(
     }
 
     private suspend fun onMessage(topic: String, payload: String) {
-        when (ClipProtocol.parseTopic(topic)?.channel) {
+        val parsed = ClipProtocol.parseTopic(topic) ?: return
+        if (parsed.roomHash != roomHash) return
+        when (parsed.channel) {
             ClipProtocol.CH_CLIP -> onClip(topic, payload)
             ClipProtocol.CH_PRESENCE -> onPresence(topic, payload)
             ClipProtocol.CH_SYNC -> onRollCall(topic, payload)
@@ -635,10 +661,12 @@ internal class ClipSyncEngine(
             return
         }
 
+        if (envelope.kind != ClipRepository.KIND_TEXT) return
         val decrypted = runCatching {
             roomCrypto.decrypt(envelope.ct, topic.encodeToByteArray()).decodeToString()
         }.getOrElse { return }
         val item = runCatching { ClipProtocol.decode<ClipPayload>(decrypted) }.getOrNull() ?: return
+        if (!rememberClip(roomCrypto, envelope, "")) return
         addToHistory(
             ClipItem(
                 id = envelope.mid,
@@ -652,6 +680,15 @@ internal class ClipSyncEngine(
         _clips.emit(ClipEvent(text = item.text, senderName = envelope.name))
     }
 
+    private suspend fun rememberClip(roomCrypto: RoomCrypto, envelope: ClipEnvelope, link: String): Boolean =
+        recentClipsLock.withLock {
+            if (roomCrypto !== crypto || !recentClips.add(Triple(envelope.dev, envelope.mid, link))) {
+                return@withLock false
+            }
+            if (recentClips.size > 512) recentClips.remove(recentClips.first())
+            true
+        }
+
     /** 收到文件元信息：入历史，并可后台下载解密缓存（失败只在 fileErrors 报，不打断界面）。 */
     private suspend fun onFileClip(envelope: ClipEnvelope, roomCrypto: RoomCrypto) {
         val wire = runCatching { FileCrypto.decodeCipher(envelope.ct) }.getOrNull() ?: return
@@ -659,6 +696,7 @@ internal class ClipSyncEngine(
             roomCrypto.decryptBytes(wire, ClipProtocol.clipTopic(roomHash).encodeToByteArray()).decodeToString()
         }.getOrElse { return }
         val payload = runCatching { ClipProtocol.decode<FilePayload>(json) }.getOrNull() ?: return
+        if (!rememberClip(roomCrypto, envelope, payload.link)) return
         if (payload.size > FileLimits.MAX_FILE_BYTES) {
             _fileIssues.emit(FileIssue.TooLargeIncoming(payload.name))
             return

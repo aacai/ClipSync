@@ -1,6 +1,7 @@
 package zhiqiu.app.cs.core
 
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.withTimeoutOrNull
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -264,6 +265,9 @@ internal fun lanBlobNameFromLink(link: String): String? {
     return name.takeIf(::validLanBlobName)
 }
 
+internal fun isLanBlobLink(link: String): Boolean =
+    link.startsWith("http://") && lanBlobNameFromLink(link) != null
+
 internal fun lanBlobNameForSha(sha256: String): String = "cs-$sha256.bin"
 
 internal class LanSender(
@@ -272,19 +276,26 @@ internal class LanSender(
 ) {
     fun close() = http.close()
 
-    suspend fun publish(peers: Collection<LanPeer>, wire: String) {
+    suspend fun publish(peers: Collection<LanPeer>, wire: String): Int {
         val path = "/${ClipProtocol.ROOT}/$roomHash/${ClipProtocol.CH_CLIP}"
+        var delivered = 0
         for (peer in peers) {
             for (host in peer.addrs) {
                 val ok = runCatching {
-                    http.post("http://$host:${peer.port}$path") {
-                        contentType(ContentType.Text.Plain)
-                        setBody(wire)
-                    }.status.isSuccess()
+                    withTimeoutOrNull(3_000) {
+                        http.post("http://$host:${peer.port}$path") {
+                            contentType(ContentType.Text.Plain)
+                            setBody(wire)
+                        }.status.isSuccess()
+                    } == true
                 }.getOrDefault(false)
-                if (ok) break
+                if (ok) {
+                    delivered++
+                    break
+                }
             }
         }
+        return delivered
     }
 
     suspend fun pushBlob(peers: Collection<LanPeer>, name: String, bytes: ByteArray) {

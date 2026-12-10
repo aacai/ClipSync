@@ -117,6 +117,7 @@ internal fun MainView(
     val moveInfos by model.moveInfos.collectAsState()
     val unknownKeys by model.keyMismatch.collectAsState()
     val online = status is ClipSyncEngine.Status.Online
+    val canSend = online || lanPeers.isNotEmpty()
     val lanIds = lanPeers.map { it.id }.toSet()
     val mqttIds = devices.map { it.id }.toSet()
     val lanOnly = lanPeers.filter { it.id !in mqttIds }
@@ -472,7 +473,7 @@ internal fun MainView(
                                         query = query,
                                         regex = regex,
                                         caseSensitive = caseSensitive,
-                                        online = online,
+                                        online = canSend,
                                         total = items.size,
                                         canClear = items.isNotEmpty(),
                                         undoDepth = undoDepth,
@@ -553,7 +554,7 @@ internal fun MainView(
                             EmptyState(
                                     query = query,
                                     contentTop = barHeight,
-                                    online = online,
+                                    online = canSend,
                                     onNew = { composingNew = true },
                             ) {
                                 Banners(
@@ -599,7 +600,7 @@ internal fun MainView(
                                             picked = item.id in picked,
                                             selectionActive = picking,
                                             moveInfo = moveInfos[item.id],
-                                            online = online,
+                                            online = canSend,
                                             onActivate = {
                                                 selected = index
                                                 if (picking) togglePick(item) else model.activate(item)

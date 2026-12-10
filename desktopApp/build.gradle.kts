@@ -63,6 +63,7 @@ compose.desktop {
             packageVersion = appVersion
             linux { packageName = "clipsync" }
             macOS {
+                bundleID = "zhiqiu.app.cs"
                 packageVersion = jpackageVersion
                 iconFile.set(file("packaging/ClipSync.icns"))
             }
@@ -87,6 +88,8 @@ compose.desktop {
 // macOS 的 skiko runtime jar 是双架构的：插件只把本机那份解成 Contents/app 里的 dylib，另一半还留在 jar 里进包，
 // 而 -Dskiko.library.path=$APPDIR 让运行时不读它。Linux / Windows 的 jar 只有本机架构，解完就空了，那边没活可干。
 tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+    dependsOn(buildRecordLib)
+    inputs.file(recordLib).optional()
     // 两条任务链各出一份 app 镜像，后处理对两边做同一件事，所以直接扫整个 binaries 目录
     val binariesDir = layout.buildDirectory.dir("compose/binaries").get().asFile
     val recordDylib = recordLib.get().asFile
@@ -138,6 +141,11 @@ tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDi
                 runTool(
                     "plutil", "-replace", "NSMicrophoneUsageDescription", "-string",
                     "ClipSync 录屏时把麦克风混进录像",
+                    plist,
+                )
+                runTool(
+                    "plutil", "-replace", "NSLocalNetworkUsageDescription", "-string",
+                    "ClipSync 在局域网内发现设备并同步剪贴板和文件",
                     plist,
                 )
                 val dylib = recordDylib

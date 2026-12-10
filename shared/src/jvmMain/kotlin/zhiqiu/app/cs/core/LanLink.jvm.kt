@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.BindException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -64,7 +65,17 @@ internal actual fun createLanServer(
 ): LanServer? = runCatching {
     val socket = ServerSocket()
     socket.reuseAddress = true
-    socket.bind(InetSocketAddress(port))
+    try {
+        try {
+            socket.bind(InetSocketAddress(port))
+        } catch (error: BindException) {
+            if (port != ClipProtocol.LAN_PORT) throw error
+            socket.bind(InetSocketAddress(0))
+        }
+    } catch (error: IOException) {
+        socket.close()
+        throw error
+    }
     val dir = File(blobDir).also { it.mkdirs() }
     val port = socket.localPort
     val discovery =

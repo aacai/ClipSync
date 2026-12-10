@@ -11,20 +11,31 @@
       "label": "desktop: run",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":desktopApp:run"],
+      "args": [
+        ":desktopApp:run"
+      ],
+      "osx": {
+        "command": "./gradlew :desktopApp:createDistributable && bash scripts/install-app.sh",
+        "args": []
+      },
       "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "dedicated",
         "focus": true
       },
-      "problemMatcher": []
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "desktop: compile",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":desktopApp:compileKotlin"],
+      "args": [
+        ":desktopApp:compileKotlin"
+      ],
       "group": {
         "kind": "build",
         "isDefault": true
@@ -34,59 +45,88 @@
         "panel": "shared",
         "clear": true
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "desktop: package",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":desktopApp:packageReleaseDistributionForCurrentOS"],
+      "args": [
+        ":desktopApp:packageReleaseDistributionForCurrentOS"
+      ],
       "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "shared"
       },
-      "problemMatcher": []
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
-
     {
       "label": "android: assemble debug",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":androidApp:assembleDebug"],
+      "args": [
+        ":androidApp:assembleDebug"
+      ],
       "group": "build",
       "presentation": {
         "reveal": "always",
         "panel": "shared",
         "clear": true
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "android: install debug",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":androidApp:installDebug"],
+      "args": [
+        ":androidApp:installDebug"
+      ],
       "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "dedicated"
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "android: assemble release",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":androidApp:assembleRelease"],
+      "args": [
+        ":androidApp:assembleRelease"
+      ],
       "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "shared"
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
-
     {
       "label": "ios: build (simulator)",
       "type": "shell",
@@ -110,94 +150,140 @@
         "panel": "shared",
         "clear": true
       },
-      "problemMatcher": ["$gcc"],
+      "problemMatcher": [
+        "$gcc"
+      ],
       "windows": {
         "command": "echo",
-        "args": ["iOS build requires macOS + Xcode"]
+        "args": [
+          "iOS build requires macOS + Xcode"
+        ]
+      },
+      "options": {
+        "cwd": "${workspaceFolder}"
       }
     },
     {
       "label": "ios: shared framework (arm64)",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":shared:linkDebugFrameworkIosArm64"],
+      "args": [
+        ":shared:linkDebugFrameworkIosArm64"
+      ],
       "group": "build",
       "presentation": {
         "reveal": "always",
         "panel": "shared"
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "ios: shared framework (simulator arm64)",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":shared:linkDebugFrameworkIosSimulatorArm64"],
+      "args": [
+        ":shared:linkDebugFrameworkIosSimulatorArm64"
+      ],
       "group": "build",
       "presentation": {
         "reveal": "always",
         "panel": "shared"
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
-
     {
       "label": "web: run",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":webApp:wasmJsBrowserDevelopmentRun"],
+      "args": [
+        ":webApp:wasmJsBrowserDevelopmentRun"
+      ],
       "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "dedicated",
         "focus": true
       },
-      "problemMatcher": []
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "web: compile",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":webApp:compileKotlinWasmJs"],
+      "args": [
+        ":webApp:compileKotlinWasmJs"
+      ],
       "group": "build",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
         "clear": true
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "web: package",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":webApp:wasmJsBrowserDistribution"],
+      "args": [
+        ":webApp:wasmJsBrowserDistribution"
+      ],
       "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "shared"
       },
-      "problemMatcher": []
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
-
     {
       "label": "shared: compile all",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":shared:compileKotlinJvm", ":shared:compileAndroidMain"],
+      "args": [
+        ":shared:compileKotlinJvm",
+        ":shared:compileAndroidMain"
+      ],
       "group": "build",
       "presentation": {
         "reveal": "silent",
         "panel": "shared",
         "clear": true
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "test: shared jvm",
       "type": "shell",
       "command": "./gradlew",
-      "args": [":shared:jvmTest"],
+      "args": [
+        ":shared:jvmTest"
+      ],
       "group": {
         "kind": "test",
         "isDefault": true
@@ -207,32 +293,49 @@
         "panel": "shared",
         "clear": true
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "test: all",
       "type": "shell",
       "command": "./gradlew",
-      "args": ["test"],
+      "args": [
+        "test"
+      ],
       "group": "test",
       "presentation": {
         "reveal": "always",
         "panel": "shared",
         "clear": true
       },
-      "problemMatcher": ["$gradle"]
+      "problemMatcher": [
+        "$gradle"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "label": "clean",
       "type": "shell",
       "command": "./gradlew",
-      "args": ["clean"],
+      "args": [
+        "clean"
+      ],
       "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "shared"
       },
-      "problemMatcher": []
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     }
   ]
 }

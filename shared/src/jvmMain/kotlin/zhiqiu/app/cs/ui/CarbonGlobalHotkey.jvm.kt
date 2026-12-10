@@ -196,32 +196,12 @@ internal object Mac {
         runCatching { Native.load("CoreGraphics", CoreGraphicsLibrary::class.java) }.getOrNull()
     }
 
-    @Volatile private var screenCaptureOk = false
-
-    /**
-     * 没有屏幕录制权限时 macOS 不报错，只会把桌面壁纸给你，所以抓之前先问一次。
-     *
-     * preflight 在重签/adhoc 后会和系统设置列表脱节；JNA 的 Boolean 编组也不稳，
-     * 所以用其它窗口标题是否可见做二次判定，并在进程内缓存通过结果。
-     * 两边都过不了才真正申请一次，把系统授权弹窗拉起来。
-     */
     fun requestScreenCapture(): Boolean {
-        if (screenCaptureOk) return true
-        val cg = coreGraphics ?: return true
-        if (runCatching { cg.CGPreflightScreenCaptureAccess() }.getOrDefault(0) != 0.toByte()) {
-            screenCaptureOk = true
-            return true
-        }
-        if (MacWindowList.otherWindowTitlesVisible()) {
-            screenCaptureOk = true
-            return true
-        }
-        val asked = runCatching { cg.CGRequestScreenCaptureAccess() }.getOrDefault(0) != 0.toByte()
-        if (asked || MacWindowList.otherWindowTitlesVisible()) {
-            screenCaptureOk = true
-            return true
-        }
-        return false
+        val cg = coreGraphics
+        return runCatching { cg?.CGPreflightScreenCaptureAccess() }.getOrNull() == 1.toByte() ||
+                MacWindowList.otherWindowTitlesVisible() ||
+                ScreenRecord.screenCaptureAvailable() ||
+                runCatching { cg?.CGRequestScreenCaptureAccess() }.getOrNull() == 1.toByte()
     }
 
     /** 直接落在「屏幕与系统音频录制」那一条开关上，省得用户自己一路翻。 */

@@ -246,6 +246,9 @@ class AppModel internal constructor(
             engine.status.collect { if (it is ClipSyncEngine.Status.Online) onRoomLanded() }
         }
         scope.launch {
+            lanPeers.collect { if (it.isNotEmpty()) onRoomLanded() }
+        }
+        scope.launch {
             engine.fileIssues.collect { _failure.value = Feedback.FileProblem(it) }
         }
         scope.launch {
@@ -287,9 +290,6 @@ class AppModel internal constructor(
         }
         // 截屏快捷键得排在别的 app 前面，只能装成全局热键；装不上的平台整组设置都是空的
         if (supportsScreenshot) {
-            // 授权要趁 app 还在前台时问：macOS 只有真申请过才把程序登进「系统设置 → 录屏」列表，
-            // 等用户按下快捷键再问，弹窗已经拉不起来了。
-            scope.launch { withContext(Dispatchers.Default) { platform.capture.ensurePermission() } }
             platform.hotkeys.start(::takeScreenshot)
             if (!registerHotkey(settings.screenshotHotkey.value)) {
                 _failure.value = Feedback.HotkeyFailed(settings.screenshotHotkey.value)
@@ -334,6 +334,10 @@ class AppModel internal constructor(
         monitorJob = null
     }
 
+    private fun canSyncClip(): Boolean =
+            status.value is ClipSyncEngine.Status.Online ||
+                    (_joinedRoom.value != null && lanPeers.value.isNotEmpty())
+
     private suspend fun onClipboardChanged() {
         if (captureFiles()) return
         val text = runCatching { platform.clipboard.read() }.getOrNull()
@@ -344,7 +348,7 @@ class AppModel internal constructor(
         if (text.isBlank()) return
         if (isEcho(text) || text == lastCaptured) return
         lastCaptured = text
-        if (status.value is ClipSyncEngine.Status.Online) {
+        if (canSyncClip()) {
             runCatching { engine.publishText(text) }
                 .onSuccess { outbound.remember(text) }
                 .onFailure { _failure.value = Feedback.SendFailed(it.userFacingDetail().orEmpty()) }
@@ -365,7 +369,7 @@ class AppModel internal constructor(
         val signature = fileSignature(sources)
         if (signature == lastFilesSignature) return true
         lastFilesSignature = signature
-        val online = status.value is ClipSyncEngine.Status.Online
+        val online = canSyncClip()
         sources.forEach { source ->
             if (source.sizeHint <= 0L || source.sizeHint > FileLimits.MAX_FILE_BYTES) return@forEach
             val bytes = runCatching { source.open() }.getOrNull() ?: return@forEach
@@ -393,7 +397,7 @@ class AppModel internal constructor(
         if (hash == lastImageHash || hash == lastOwnImageWrite) return
         lastImageHash = hash
         val name = sanitizeFileName(image.name.ifBlank { "image-${hash.take(8)}.${extForMime(image.mime)}" })
-        if (status.value is ClipSyncEngine.Status.Online) {
+        if (canSyncClip()) {
             val item = runCatching { engine.publishFile(name, image.mime, image.bytes) }.getOrNull()
             if (item != null) cacheLocally(item.id, name, image.bytes)
         } else {
@@ -447,7 +451,7 @@ class AppModel internal constructor(
 
     private suspend fun recordScreenshot(png: ByteArray, hash: String) {
         val name = "screenshot-${hash.take(8)}.${extForMime(SCREENSHOT_MIME)}"
-        if (status.value is ClipSyncEngine.Status.Online) {
+        if (canSyncClip()) {
             val item = runCatching { engine.publishFile(name, SCREENSHOT_MIME, png) }.getOrNull()
             if (item != null) cacheLocally(item.id, name, png)
         } else {
@@ -498,17 +502,21 @@ class AppModel internal constructor(
 
     private suspend fun beginRecording() {
         if (recordPhase != RecordPhase.Idle || recordingActive()) return
-        // 没权限时先跳设置：录屏都是热键起的，App 窗口未必开着，只弹一句提示等于让用户自己去翻。
-        if (!withContext(Dispatchers.Default) { platform.capture.ensurePermission() }) {
-            platform.capture.openSettings()
-            _failure.value = Feedback.ScreenshotPermission
-            return
-        }
         val pick =
                 if (settings.recordMode.value == RecordMode.Region) {
                     if (!platform.overlay.isAvailable) return
                     // 框选遮罩自己会先把主窗口藏起来；确认后一直藏着，录完再还回去。
-                    platform.overlay.selectRegion() ?: return
+                    try {
+                        platform.overlay.selectRegion() ?: return
+                    } catch (e: ScreenCapturePermissionMissing) {
+                        platform.capture.openSettings()
+                        _failure.value = Feedback.ScreenshotPermission
+                        return
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        _failure.value = Feedback.ScreenshotFailed(e.userFacingDetail().orEmpty())
+                        return
+                    }
                 } else {
                     // 整屏录制没有遮罩层，开录前先把主窗口收起来，别把 ClipSync 录进第一帧。
                     platform.window.hideForRecording()
@@ -630,7 +638,7 @@ class AppModel internal constructor(
         if (bytes.size.toLong() > FileLimits.MAX_FILE_BYTES) {
             clipId = recordLocalFile(name, "video/mp4", bytes, hash)
             _info.value = Feedback.RecordingLocalOnly(FileLimits.maxMb)
-        } else if (status.value is ClipSyncEngine.Status.Online) {
+        } else if (canSyncClip()) {
             val item = runCatching { engine.publishFile(name, "video/mp4", bytes) }.getOrNull()
             if (item != null) {
                 cacheLocally(item.id, name, bytes)
@@ -1049,7 +1057,7 @@ class AppModel internal constructor(
         for (name in dropped.directories) {
             _failure.value = Feedback.DropSkippedDirectory(name)
         }
-        if (status.value !is ClipSyncEngine.Status.Online) {
+        if (!canSyncClip()) {
             _failure.value = Feedback.DropNeedsRoom
             return
         }

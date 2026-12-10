@@ -10,6 +10,7 @@ import java.awt.Rectangle
 import java.awt.Robot
 import java.awt.Window
 import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 
 /** 冻结一帧屏幕：整屏像素 + 那一刻屏上窗口的位置。
  *
@@ -64,7 +65,9 @@ internal object ScreenFreeze {
         }
         return try {
             if (shown.isNotEmpty()) Thread.sleep(HIDE_SETTLE_MS)
-            val image = Robot().createScreenCapture(bounds)
+            val png = ScreenRecord.captureMainDisplay()
+            val image = if (png == null) Robot().createScreenCapture(bounds)
+                        else ImageIO.read(png.inputStream()) ?: error("无法读取截屏画面")
             val scale = if (bounds.width == 0) 1f else image.width.toFloat() / bounds.width
             Freeze(
                 image,
